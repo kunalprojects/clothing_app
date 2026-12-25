@@ -2,15 +2,17 @@
 
 import { useState, use, Suspense } from 'react'
 import Image from 'next/image'
+import { useRouter } from 'next/navigation'
 import { reviews as allReviews } from '@/lib/data'
 import { useStore } from '@/lib/store'
 import { formatPrice } from '@/lib/utils'
-import { Heart, Share2, TruckIcon, RefreshCw, Shield, ChevronDown, ChevronUp } from 'lucide-react'
+import { Heart, Share2, TruckIcon, RefreshCw, Shield, ChevronDown, ChevronUp, Zap } from 'lucide-react'
 import { ProductCard } from '@/components/ProductCard'
 import { toast } from 'react-hot-toast'
 
 function ProductContent({ params }: { params: Promise<{ id: string }> }) {
   const resolvedParams = use(params)
+  const router = useRouter()
   const allProducts = useStore(state => state.products)
   const product = allProducts.find(p => p.id === resolvedParams.id)
 
@@ -44,9 +46,20 @@ function ProductContent({ params }: { params: Promise<{ id: string }> }) {
       return
     }
     for (let i = 0; i < quantity; i++) {
-      addToCart(product, selectedSize, 'One Size')
+      addToCart(product, selectedSize, product.colors[0] ?? 'Default')
     }
     toast.success('Added to cart!')
+  }
+
+  const handleBuyNow = () => {
+    if (!selectedSize) {
+      toast.error('Please select a size first')
+      return
+    }
+    for (let i = 0; i < quantity; i++) {
+      addToCart(product, selectedSize, product.colors[0] ?? 'Default')
+    }
+    router.push('/checkout')
   }
 
   const handleWishlistToggle = () => {
@@ -211,25 +224,40 @@ function ProductContent({ params }: { params: Promise<{ id: string }> }) {
           {/* Action Buttons */}
           <div className="space-y-3 mb-8">
             <button
-              onClick={handleAddToCart}
-              disabled={!product.inStock || !selectedSize}
-              className="w-full py-3 bg-black text-white font-semibold rounded-md hover:bg-gray-800 transition disabled:bg-gray-300 disabled:cursor-not-allowed"
+              onClick={handleBuyNow}
+              disabled={!product.inStock}
+              className="w-full py-4 bg-black text-white font-bold rounded-md hover:bg-gray-800 transition disabled:bg-gray-300 disabled:cursor-not-allowed flex items-center justify-center gap-2 text-base"
             >
-              {!product.inStock ? 'Out of Stock' : !selectedSize ? 'Select a Size' : 'Add to Cart'}
+              <Zap size={20} />
+              {!product.inStock ? 'Out of Stock' : !selectedSize ? 'Select Size to Buy Now' : 'Buy Now'}
+            </button>
+            <button
+              onClick={handleAddToCart}
+              disabled={!product.inStock}
+              className="w-full py-3 border-2 border-black text-black font-semibold rounded-md hover:bg-gray-50 transition disabled:border-gray-300 disabled:text-gray-400 disabled:cursor-not-allowed"
+            >
+              {!product.inStock ? 'Out of Stock' : !selectedSize ? 'Select a Size to Add to Cart' : 'Add to Cart'}
             </button>
             <div className="flex gap-3">
               <button
                 onClick={handleWishlistToggle}
-                className="flex-1 py-3 border-2 border-black rounded-md font-semibold hover:bg-gray-50 transition flex items-center justify-center gap-2"
+                className="flex-1 py-3 border-2 border-gray-300 rounded-md font-semibold hover:border-black transition flex items-center justify-center gap-2"
               >
-                <Heart size={20} fill={isInWishlist ? 'currentColor' : 'none'} />
-                {isInWishlist ? 'In Wishlist' : 'Add to Wishlist'}
+                <Heart size={20} fill={isInWishlist ? 'currentColor' : 'none'} className={isInWishlist ? 'text-red-500' : ''} />
+                {isInWishlist ? 'Wishlisted' : 'Add to Wishlist'}
               </button>
-              <button className="py-3 px-4 border-2 border-black rounded-md hover:bg-gray-50 transition">
+              <button className="py-3 px-4 border-2 border-gray-300 rounded-md hover:border-black transition">
                 <Share2 size={20} />
               </button>
             </div>
           </div>
+
+          {/* Size required hint */}
+          {!selectedSize && product.inStock && (
+            <p className="text-xs text-orange-600 font-medium -mt-5 mb-6">
+              ↑ Select a size above to enable checkout
+            </p>
+          )}
 
           {/* Features */}
           <div className="space-y-3 text-sm">
