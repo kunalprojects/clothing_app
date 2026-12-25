@@ -1,11 +1,12 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import Link from 'next/link'
-import { ArrowLeft, Mail, Phone, MapPin, Calendar, ShoppingBag } from 'lucide-react'
+import { ArrowLeft, Mail, Phone, MapPin, Calendar, ShoppingBag, RefreshCw } from 'lucide-react'
 import { formatPrice } from '@/lib/utils'
 import { AdminAuthCheck } from '@/components/AdminAuthCheck'
 import { useRouter } from 'next/navigation'
+import { toast } from 'react-hot-toast'
 
 interface Customer {
   id: string
@@ -30,70 +31,26 @@ export default function AdminCustomersPage() {
     router.push('/admin/login')
   }
 
-  const [customers] = useState<Customer[]>([
-    {
-      id: '1',
-      name: 'Rahul Sharma',
-      email: 'rahul@example.com',
-      phone: '+91 98765 43210',
-      totalOrders: 12,
-      totalSpent: 18500,
-      cashbackEarned: 925,
-      cashbackUsed: 500,
-      cashbackBalance: 425,
-      joinedDate: '2024-01-15',
-      lastOrder: '2024-11-21',
-      address: '123 MG Road, Bangalore, Karnataka - 560001'
-    },
-    {
-      id: '2',
-      name: 'Priya Patel',
-      email: 'priya@example.com',
-      phone: '+91 98765 43211',
-      totalOrders: 8,
-      totalSpent: 12400,
-      cashbackEarned: 620,
-      cashbackUsed: 200,
-      cashbackBalance: 420,
-      joinedDate: '2024-02-20',
-      lastOrder: '2024-11-21',
-      address: '456 Park Street, Mumbai, Maharashtra - 400001'
-    },
-    {
-      id: '3',
-      name: 'Amit Kumar',
-      email: 'amit@example.com',
-      phone: '+91 98765 43212',
-      totalOrders: 15,
-      totalSpent: 22000,
-      cashbackEarned: 1100,
-      cashbackUsed: 800,
-      cashbackBalance: 300,
-      joinedDate: '2023-12-10',
-      lastOrder: '2024-11-20',
-      address: '789 Brigade Road, Bangalore, Karnataka - 560025'
-    },
-    {
-      id: '4',
-      name: 'Sneha Singh',
-      email: 'sneha@example.com',
-      phone: '+91 98765 43213',
-      totalOrders: 5,
-      totalSpent: 8900,
-      cashbackEarned: 445,
-      cashbackUsed: 0,
-      cashbackBalance: 445,
-      joinedDate: '2024-03-05',
-      lastOrder: '2024-11-19',
-      address: '321 Nehru Place, Delhi - 110019'
-    },
-  ])
+  const [customers, setCustomers] = useState<Customer[]>([])
+  const [loading, setLoading]     = useState(true)
+
+  const loadCustomers = useCallback(async () => {
+    setLoading(true)
+    try {
+      const res  = await fetch('/api/customers')
+      const data = await res.json()
+      if (Array.isArray(data)) setCustomers(data)
+    } catch { toast.error('Failed to load customers') }
+    finally  { setLoading(false) }
+  }, [])
+
+  useEffect(() => { loadCustomers() }, [loadCustomers])
 
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null)
 
-  const totalCustomers = customers.length
-  const totalRevenue = customers.reduce((sum, c) => sum + c.totalSpent, 0)
-  const totalCashbackPaid = customers.reduce((sum, c) => sum + c.cashbackEarned, 0)
+  const totalCustomers    = customers.length
+  const totalRevenue      = customers.reduce((sum, c) => sum + c.totalSpent,       0)
+  const totalCashbackPaid = customers.reduce((sum, c) => sum + c.cashbackEarned,   0)
 
   return (
     <AdminAuthCheck>
@@ -108,12 +65,17 @@ export default function AdminCustomersPage() {
               </Link>
               <h1 className="text-2xl font-bold">Customer Management</h1>
             </div>
-            <button 
-              onClick={handleLogout}
-              className="bg-white text-black px-4 py-2 rounded-md hover:bg-gray-100 transition"
-            >
-              Logout
-            </button>
+            <div className="flex items-center gap-2">
+              <button onClick={loadCustomers} className="p-2 bg-white text-black rounded-md hover:bg-gray-100 transition" title="Refresh">
+                <RefreshCw size={18} className={loading ? 'animate-spin' : ''} />
+              </button>
+              <button 
+                onClick={handleLogout}
+                className="bg-white text-black px-4 py-2 rounded-md hover:bg-gray-100 transition"
+              >
+                Logout
+              </button>
+            </div>
           </div>
         </div>
       </header>
@@ -137,55 +99,63 @@ export default function AdminCustomersPage() {
 
         {/* Customers List */}
         <div className="bg-white rounded-lg shadow overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full">
-              <thead className="bg-gray-50 border-b border-gray-200">
-                <tr>
-                  <th className="px-6 py-4 text-left text-sm font-semibold">Customer</th>
-                  <th className="px-6 py-4 text-left text-sm font-semibold">Orders</th>
-                  <th className="px-6 py-4 text-left text-sm font-semibold">Total Spent</th>
-                  <th className="px-6 py-4 text-left text-sm font-semibold">Cashback Balance</th>
-                  <th className="px-6 py-4 text-left text-sm font-semibold">Last Order</th>
-                  <th className="px-6 py-4 text-left text-sm font-semibold">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {customers.map((customer) => (
-                  <tr key={customer.id} className="border-b border-gray-100 hover:bg-gray-50">
-                    <td className="px-6 py-4">
-                      <p className="font-semibold">{customer.name}</p>
-                      <p className="text-sm text-gray-600">{customer.email}</p>
-                    </td>
-                    <td className="px-6 py-4">
-                      <p className="font-semibold">{customer.totalOrders}</p>
-                    </td>
-                    <td className="px-6 py-4">
-                      <p className="font-bold">{formatPrice(customer.totalSpent)}</p>
-                    </td>
-                    <td className="px-6 py-4">
-                      <p className="font-semibold text-green-600">
-                        {formatPrice(customer.cashbackBalance)}
-                      </p>
-                      <p className="text-xs text-gray-600">
-                        Earned: {formatPrice(customer.cashbackEarned)}
-                      </p>
-                    </td>
-                    <td className="px-6 py-4">
-                      <p className="text-sm">{customer.lastOrder}</p>
-                    </td>
-                    <td className="px-6 py-4">
-                      <button
-                        onClick={() => setSelectedCustomer(customer)}
-                        className="text-blue-600 hover:text-blue-800 font-semibold text-sm"
-                      >
-                        View Details
-                      </button>
-                    </td>
+          {loading ? (
+            <div className="p-12 text-center">
+              <RefreshCw size={32} className="animate-spin mx-auto text-gray-400 mb-3" />
+              <p className="text-gray-500">Loading customers...</p>
+            </div>
+          ) : customers.length === 0 ? (
+            <div className="p-12 text-center">
+              <p className="text-gray-500 text-lg">No customers yet.</p>
+              <p className="text-gray-400 text-sm mt-1">Customers are created automatically when orders are placed.</p>
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full">
+                <thead className="bg-gray-50 border-b border-gray-200">
+                  <tr>
+                    <th className="px-6 py-4 text-left text-sm font-semibold">Customer</th>
+                    <th className="px-6 py-4 text-left text-sm font-semibold">Orders</th>
+                    <th className="px-6 py-4 text-left text-sm font-semibold">Total Spent</th>
+                    <th className="px-6 py-4 text-left text-sm font-semibold">Cashback Balance</th>
+                    <th className="px-6 py-4 text-left text-sm font-semibold">Joined</th>
+                    <th className="px-6 py-4 text-left text-sm font-semibold">Actions</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody>
+                  {customers.map((customer) => (
+                    <tr key={customer.id} className="border-b border-gray-100 hover:bg-gray-50">
+                      <td className="px-6 py-4">
+                        <p className="font-semibold">{customer.name}</p>
+                        <p className="text-sm text-gray-600">{customer.email}</p>
+                      </td>
+                      <td className="px-6 py-4">
+                        <p className="font-semibold">{customer.totalOrders}</p>
+                      </td>
+                      <td className="px-6 py-4">
+                        <p className="font-bold">{formatPrice(customer.totalSpent)}</p>
+                      </td>
+                      <td className="px-6 py-4">
+                        <p className="font-semibold text-green-600">{formatPrice(customer.cashbackBalance)}</p>
+                        <p className="text-xs text-gray-600">Earned: {formatPrice(customer.cashbackEarned)}</p>
+                      </td>
+                      <td className="px-6 py-4">
+                        <p className="text-sm">{customer.joinedDate}</p>
+                      </td>
+                      <td className="px-6 py-4">
+                        <button
+                          onClick={() => setSelectedCustomer(customer)}
+                          className="text-blue-600 hover:text-blue-800 font-semibold text-sm"
+                        >
+                          View Details
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
 
         {/* Customer Details Modal */}

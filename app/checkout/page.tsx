@@ -48,9 +48,10 @@ export default function CheckoutPage() {
       })
 
       if (res.ok) {
-        toast.success('Order placed successfully!')
+        const order = await res.json()
+        toast.success('Order placed successfully! 🎉')
         clearCart()
-        setTimeout(() => router.push('/'), 2000)
+        setTimeout(() => router.push(`/?orderPlaced=${order.orderNumber}`), 1500)
       } else {
         toast.error('Something went wrong. Please try again.')
       }

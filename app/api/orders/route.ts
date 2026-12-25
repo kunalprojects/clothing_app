@@ -1,38 +1,44 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase-admin'
+import { localDB } from '@/lib/local-db'
+import type { DBOrder } from '@/lib/local-db'
 
 function toOrder(row: Record<string, unknown>) {
   return {
-    id:              String(row.id),
-    orderNumber:     String(row.order_number),
+    id:               String(row.id),
+    orderNumber:      String(row.order_number),
     customer: {
       name:  String(row.customer_name),
       email: String(row.customer_email),
       phone: String(row.customer_phone),
     },
-    shippingAddress: String(row.shipping_address),
-    items:           row.items as unknown[],
-    subtotal:        Number(row.subtotal),
-    shipping:        Number(row.shipping),
-    cashback:        Number(row.cashback),
-    total:           Number(row.total),
-    paymentMethod:   String(row.payment_method),
-    status:          String(row.status),
+    shippingAddress:  String(row.shipping_address),
+    items:            row.items as unknown[],
+    subtotal:         Number(row.subtotal),
+    shipping:         Number(row.shipping),
+    cashback:         Number(row.cashback),
+    total:            Number(row.total),
+    paymentMethod:    String(row.payment_method),
+    status:           String(row.status),
     expectedDelivery: row.expected_delivery ? String(row.expected_delivery) : '',
-    statusHistory:   row.status_history as unknown[],
-    date:            String(row.created_at).split('T')[0],
+    statusHistory:    row.status_history as unknown[],
+    date:             String(row.created_at).split('T')[0],
   }
 }
 
 // GET /api/orders
 export async function GET() {
-  const { data, error } = await supabaseAdmin
-    .from('orders')
-    .select('*')
-    .order('created_at', { ascending: false })
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('orders')
+      .select('*')
+      .order('created_at', { ascending: false })
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-  return NextResponse.json(data.map(toOrder))
+    if (error) throw new Error(error.message)
+    return NextResponse.json(data.map(toOrder))
+  } catch {
+    return NextResponse.json(localDB.orders.getAll().map(toOrder))
+  }
 }
 
 // POST /api/orders — place new order from checkout
@@ -45,7 +51,9 @@ export async function POST(req: NextRequest) {
   const delivery    = new Date(today.setDate(today.getDate() + 5))
     .toISOString().split('T')[0]
 
-  const row = {
+  const now = new Date()
+  const row: DBOrder = {
+    id:               crypto.randomUUID(),
     order_number:     orderNumber,
     customer_name:    `${body.firstName} ${body.lastName}`,
     customer_email:   body.email,
@@ -59,32 +67,66 @@ export async function POST(req: NextRequest) {
     payment_method:   body.paymentMethod,
     status:           'Pending',
     expected_delivery: delivery,
-    status_history:   [{ status: 'Pending', date: new Date().toISOString().split('T')[0], time: new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) }],
+    status_history:   [{
+      status: 'Pending',
+      date:   now.toISOString().split('T')[0],
+      time:   now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
+    }],
+    created_at: now.toISOString(),
   }
 
-  const { data, error } = await supabaseAdmin
-    .from('orders')
-    .insert(row)
-    .select()
-    .single()
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('orders')
+      .insert({
+        order_number:     row.order_number,
+        customer_name:    row.customer_name,
+        customer_email:   row.customer_email,
+        customer_phone:   row.customer_phone,
+        shipping_address: row.shipping_address,
+        items:            row.items,
+        subtotal:         row.subtotal,
+        shipping:         row.shipping,
+        cashback:         row.cashback,
+        total:            row.total,
+        payment_method:   row.payment_method,
+        status:           row.status,
+        expected_delivery: row.expected_delivery,
+        status_history:   row.status_history,
+      })
+      .select()
+      .single()
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+    if (error) throw new Error(error.message)
 
-  // Upsert customer record
-  await supabaseAdmin.from('customers').upsert({
-    email:          body.email,
-    name:           `${body.firstName} ${body.lastName}`,
-    phone:          body.phone,
-    address:        `${body.address}, ${body.city}, ${body.state} - ${body.pincode}`,
-    total_orders:   1,
-    total_spent:    body.total,
-    cashback_earned: cashback,
-  }, {
-    onConflict: 'email',
-    ignoreDuplicates: false,
-  })
+    // Upsert customer
+    await supabaseAdmin.from('customers').upsert({
+      email:           body.email,
+      name:            `${body.firstName} ${body.lastName}`,
+      phone:           body.phone,
+      address:         `${body.address}, ${body.city}, ${body.state} - ${body.pincode}`,
+      total_orders:    1,
+      total_spent:     body.total,
+      cashback_earned: cashback,
+    }, { onConflict: 'email', ignoreDuplicates: false })
 
-  return NextResponse.json(toOrder(data))
+    return NextResponse.json(toOrder(data))
+  } catch {
+    // Fallback to local
+    const saved = localDB.orders.insert(row)
+
+    localDB.customers.upsert({
+      name:            `${body.firstName} ${body.lastName}`,
+      email:           body.email,
+      phone:           body.phone,
+      address:         `${body.address}, ${body.city}, ${body.state} - ${body.pincode}`,
+      total_orders:    1,
+      total_spent:     body.total,
+      cashback_earned: cashback,
+    })
+
+    return NextResponse.json(toOrder(saved as Record<string, unknown>))
+  }
 }
 
 // PATCH /api/orders — update status or delivery date
@@ -92,18 +134,24 @@ export async function PATCH(req: NextRequest) {
   const body = await req.json()
   const { id, status, expectedDelivery, statusHistory } = body
 
-  const row: Record<string, unknown> = {}
-  if (status           !== undefined) row.status            = status
-  if (expectedDelivery !== undefined) row.expected_delivery = expectedDelivery
-  if (statusHistory    !== undefined) row.status_history    = statusHistory
+  const patch: Record<string, unknown> = {}
+  if (status           !== undefined) patch.status            = status
+  if (expectedDelivery !== undefined) patch.expected_delivery = expectedDelivery
+  if (statusHistory    !== undefined) patch.status_history    = statusHistory
 
-  const { data, error } = await supabaseAdmin
-    .from('orders')
-    .update(row)
-    .eq('id', id)
-    .select()
-    .single()
+  try {
+    const { data, error } = await supabaseAdmin
+      .from('orders')
+      .update(patch)
+      .eq('id', id)
+      .select()
+      .single()
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-  return NextResponse.json(toOrder(data))
+    if (error) throw new Error(error.message)
+    return NextResponse.json(toOrder(data))
+  } catch {
+    const updated = localDB.orders.update(id, patch as Partial<DBOrder>)
+    if (!updated) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+    return NextResponse.json(toOrder(updated as Record<string, unknown>))
+  }
 }
