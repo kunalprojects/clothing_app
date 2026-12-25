@@ -201,9 +201,16 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Missing required fields' }, { status: 400 })
     }
 
+    // Until a custom domain is verified on resend.com/domains,
+    // Resend only allows sending to the account owner's email.
+    // Once you verify a domain, change `from` to: 'VIBE Fashion <orders@yourdomain.com>'
+    // and remove the `to` override below.
+    const toAddress = process.env.RESEND_VERIFIED_EMAIL ?? customerEmail
+
     const { data, error } = await resend.emails.send({
-      from:    'VIBE Fashion <onboarding@resend.dev>',   // replace with your verified domain later
-      to:      customerEmail,
+      from:    'VIBE Fashion <onboarding@resend.dev>',
+      to:      toAddress,
+      replyTo: customerEmail,
       subject: `✅ Order Confirmed — ${orderNumber} | VIBE Fashion`,
       html:    buildEmailHtml({
         orderNumber,
