@@ -26,6 +26,32 @@ function toOrder(row: Record<string, unknown>) {
   }
 }
 
+/** Fire-and-forget confirmation email — never blocks the order response */
+async function sendConfirmationEmail(order: ReturnType<typeof toOrder>, baseUrl: string) {
+  try {
+    await fetch(`${baseUrl}/api/send-email`, {
+      method:  'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        customerEmail:    order.customer.email,
+        customerName:     order.customer.name,
+        orderNumber:      order.orderNumber,
+        items:            order.items,
+        subtotal:         order.subtotal,
+        shipping:         order.shipping,
+        cashback:         order.cashback,
+        total:            order.total,
+        paymentMethod:    order.paymentMethod,
+        shippingAddress:  order.shippingAddress,
+        expectedDelivery: order.expectedDelivery,
+      }),
+    })
+  } catch (err) {
+    // Email failure must never break order placement
+    console.error('Email send failed (non-fatal):', err)
+  }
+}
+
 // GET /api/orders
 export async function GET() {
   try {
@@ -45,29 +71,35 @@ export async function GET() {
 export async function POST(req: NextRequest) {
   const body = await req.json()
 
+  // Validate required fields
+  if (!body.email || !body.phone) {
+    return NextResponse.json({ error: 'Email and phone number are required' }, { status: 400 })
+  }
+
   const orderNumber = `#ORD-${Date.now()}`
   const cashback    = Math.round(body.subtotal * 0.05)
   const today       = new Date()
-  const delivery    = new Date(today.setDate(today.getDate() + 5))
+  // Delivery = today + 7 days
+  const delivery    = new Date(today.setDate(today.getDate() + 7))
     .toISOString().split('T')[0]
 
   const now = new Date()
   const row: DBOrder = {
-    id:               crypto.randomUUID(),
-    order_number:     orderNumber,
-    customer_name:    `${body.firstName} ${body.lastName}`,
-    customer_email:   body.email,
-    customer_phone:   body.phone,
-    shipping_address: `${body.address}, ${body.city}, ${body.state} - ${body.pincode}`,
-    items:            body.items,
-    subtotal:         body.subtotal,
-    shipping:         body.shipping ?? 0,
+    id:                crypto.randomUUID(),
+    order_number:      orderNumber,
+    customer_name:     `${body.firstName} ${body.lastName}`,
+    customer_email:    body.email,
+    customer_phone:    body.phone,
+    shipping_address:  `${body.address}, ${body.city}, ${body.state} - ${body.pincode}`,
+    items:             body.items,
+    subtotal:          body.subtotal,
+    shipping:          body.shipping ?? 0,
     cashback,
-    total:            body.total,
-    payment_method:   body.paymentMethod,
-    status:           'Pending',
+    total:             body.total,
+    payment_method:    body.paymentMethod,
+    status:            'Pending',
     expected_delivery: delivery,
-    status_history:   [{
+    status_history:    [{
       status: 'Pending',
       date:   now.toISOString().split('T')[0],
       time:   now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
@@ -75,31 +107,33 @@ export async function POST(req: NextRequest) {
     created_at: now.toISOString(),
   }
 
+  let savedOrder: ReturnType<typeof toOrder>
+
   try {
     const { data, error } = await supabaseAdmin
       .from('orders')
       .insert({
-        order_number:     row.order_number,
-        customer_name:    row.customer_name,
-        customer_email:   row.customer_email,
-        customer_phone:   row.customer_phone,
-        shipping_address: row.shipping_address,
-        items:            row.items,
-        subtotal:         row.subtotal,
-        shipping:         row.shipping,
-        cashback:         row.cashback,
-        total:            row.total,
-        payment_method:   row.payment_method,
-        status:           row.status,
+        order_number:      row.order_number,
+        customer_name:     row.customer_name,
+        customer_email:    row.customer_email,
+        customer_phone:    row.customer_phone,
+        shipping_address:  row.shipping_address,
+        items:             row.items,
+        subtotal:          row.subtotal,
+        shipping:          row.shipping,
+        cashback:          row.cashback,
+        total:             row.total,
+        payment_method:    row.payment_method,
+        status:            row.status,
         expected_delivery: row.expected_delivery,
-        status_history:   row.status_history,
+        status_history:    row.status_history,
       })
       .select()
       .single()
 
     if (error) throw new Error(error.message)
 
-    // Upsert customer
+    // Upsert customer in Supabase
     await supabaseAdmin.from('customers').upsert({
       email:           body.email,
       name:            `${body.firstName} ${body.lastName}`,
@@ -110,11 +144,10 @@ export async function POST(req: NextRequest) {
       cashback_earned: cashback,
     }, { onConflict: 'email', ignoreDuplicates: false })
 
-    return NextResponse.json(toOrder(data))
+    savedOrder = toOrder(data)
   } catch {
-    // Fallback to local
+    // Fallback to local in-memory store
     const saved = localDB.orders.insert(row)
-
     localDB.customers.upsert({
       name:            `${body.firstName} ${body.lastName}`,
       email:           body.email,
@@ -124,9 +157,14 @@ export async function POST(req: NextRequest) {
       total_spent:     body.total,
       cashback_earned: cashback,
     })
-
-    return NextResponse.json(toOrder(saved as Record<string, unknown>))
+    savedOrder = toOrder(saved as Record<string, unknown>)
   }
+
+  // Send confirmation email (non-blocking)
+  const baseUrl = req.nextUrl.origin
+  sendConfirmationEmail(savedOrder, baseUrl)
+
+  return NextResponse.json(savedOrder)
 }
 
 // PATCH /api/orders — update status or delivery date
