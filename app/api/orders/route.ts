@@ -3,6 +3,9 @@ import { supabaseAdmin } from '@/lib/supabase-admin'
 import { localDB } from '@/lib/local-db'
 import type { DBOrder } from '@/lib/local-db'
 
+// Delivery = order date + 7 days
+const DELIVERY_DAYS = 7
+
 function toOrder(row: Record<string, unknown>) {
   return {
     id:               String(row.id),
@@ -78,9 +81,8 @@ export async function POST(req: NextRequest) {
 
   const orderNumber = `#ORD-${Date.now()}`
   const cashback    = Math.round(body.subtotal * 0.05)
-  const today       = new Date()
-  // Delivery = today + 7 days
-  const delivery    = new Date(today.setDate(today.getDate() + 7))
+  const today    = new Date()
+  const delivery = new Date(today.setDate(today.getDate() + DELIVERY_DAYS))
     .toISOString().split('T')[0]
 
   const now = new Date()
