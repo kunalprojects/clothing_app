@@ -10,7 +10,6 @@ const nextConfig: NextConfig = {
         hostname: 'images.unsplash.com',
       },
       {
-        // Supabase storage — covers all project buckets
         protocol: 'https',
         hostname: '*.supabase.co',
       },
@@ -24,6 +23,7 @@ const nextConfig: NextConfig = {
       },
     },
   },
+  // build: 2026-12-25
 };
 
 export default nextConfig;
